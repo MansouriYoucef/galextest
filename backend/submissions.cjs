@@ -162,7 +162,9 @@ async function createSubmission(body) {
 
 async function sendEmail(submission, configuration) {
   if (!configuration.RESEND_API_KEY || !configuration.EMAIL_FROM || !configuration.NOTIFICATION_EMAIL) {
-    console.error('Email notification is not configured.')
+    const missing = ['RESEND_API_KEY', 'EMAIL_FROM', 'NOTIFICATION_EMAIL']
+      .filter((name) => !configuration[name])
+    console.error('Email notification is not configured.', { missing })
     return { ok: false }
   }
 
@@ -205,7 +207,26 @@ async function sendEmail(submission, configuration) {
     })
 
     if (!result.ok) {
-      console.error(`Email provider rejected notification with status ${result.status}.`)
+      let providerError
+      try {
+        const responseBody = await result.text()
+        const parsed = JSON.parse(responseBody)
+        providerError = [parsed.name, parsed.message]
+          .filter((value) => typeof value === 'string')
+          .join(': ')
+      } catch (error) {
+        console.error('Could not read email provider error details.', {
+          status: result.status,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+
+      console.error('Email provider rejected notification.', {
+        status: result.status,
+        error: providerError
+          ? providerError.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email redacted]').slice(0, 500)
+          : undefined,
+      })
       return { ok: false }
     }
 

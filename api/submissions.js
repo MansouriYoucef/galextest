@@ -19,22 +19,32 @@ module.exports = async function handler(request, response) {
     return response.status(400).json({ ok: false, error: 'Données invalides.' })
   }
 
-  const result = await createSubmission(body)
-  if (!result.ok) {
-    return response.status(result.status).json({ ok: false, error: result.error })
-  }
+  try {
+    const result = await createSubmission(body)
+    if (!result.ok) {
+      return response.status(result.status).json({ ok: false, error: result.error })
+    }
 
-  const notifications = await sendNotifications(result.submission)
-  const updateResult = await updateNotificationStatuses(result.submission.id, notifications)
-  if (!updateResult.ok) {
-    console.error('Could not update notification status for submission.')
-  }
+    const notifications = await sendNotifications(result.submission)
+    const updateResult = await updateNotificationStatuses(result.submission.id, notifications)
+    if (!updateResult.ok) {
+      console.error('Could not update notification status for submission.')
+    }
 
-  return response.status(201).json({
-    ok: true,
-    notifications: {
-      email: notifications.email.ok ? 'sent' : 'failed',
-      sms: notifications.sms.ok ? 'sent' : 'failed',
-    },
-  })
+    return response.status(201).json({
+      ok: true,
+      notifications: {
+        email: notifications.email.ok ? 'sent' : 'failed',
+        sms: notifications.sms.ok ? 'sent' : 'failed',
+      },
+    })
+  } catch (error) {
+    console.error('Submission request failed unexpectedly.', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return response.status(500).json({
+      ok: false,
+      error: 'Une erreur est survenue pendant le traitement. Réessaie plus tard.',
+    })
+  }
 }

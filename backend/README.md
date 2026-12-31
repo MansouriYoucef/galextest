@@ -30,6 +30,13 @@ Ne mets jamais ces clés dans les fichiers du frontend, dans Git ou dans un fich
 
 Configure le répertoire racine du projet Vercel sur le dossier contenant `vercel.json`, `api/` et `Front/` (le dossier `yhy2`). Le fichier `vercel.json` installe et construit le frontend dans `Front/`, tout en gardant la fonction API dans `api/`.
 
+## Dépannage du courriel
+
+- Vérifie que `NOTIFICATION_EMAIL` contient bien `Galextermination@gmail.com`, puis redéploie après toute modification des variables Vercel.
+- `EMAIL_FROM` doit toujours utiliser une adresse sur un domaine vérifié dans Resend; `NOTIFICATION_EMAIL` est le destinataire, pas l’expéditeur.
+- Si la demande est enregistrée, mais que l’alerte échoue, ouvre **Vercel → Project → Logs** et consulte l’invocation de `/api/submissions`. Le journal indique le statut HTTP et, lorsque disponible, l’erreur renvoyée par Resend.
+- Les erreurs visibles dans la console du navigateur concernent l’appel API. Les causes du refus Resend sont dans les journaux de fonction Vercel.
+
 ## Vérification avant la mise en ligne
 
 Fais une demande test et vérifie :
