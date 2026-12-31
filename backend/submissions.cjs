@@ -47,12 +47,20 @@ function escapeHtml(value) {
 }
 
 function validateSubmission(body) {
+  if (body.privacyNoticeAcknowledged !== true) {
+    return {
+      ok: false,
+      error: 'Veuillez lire et confirmer l’avis de confidentialité avant l’envoi.',
+    }
+  }
+
   const submission = {
     name: cleanText(body.name, MAX_LENGTHS.name),
     phone: cleanText(body.phone, MAX_LENGTHS.phone),
     email: cleanText(body.email, MAX_LENGTHS.email),
     service: cleanText(body.service, MAX_LENGTHS.service),
     message: cleanText(body.message, MAX_LENGTHS.message),
+    privacy_notice_acknowledged_at: new Date().toISOString(),
   }
 
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(submission.email)
