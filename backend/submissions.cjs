@@ -7,32 +7,40 @@ const MAX_LENGTHS = {
 }
 
 function getConfiguration() {
-  const required = [
-    'SUPABASE_URL',
-    'SUPABASE_SERVICE_ROLE_KEY',
+  const read = (name) => (process.env[name] || '').trim()
+  const required = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY']
+  const optional = [
     'RESEND_API_KEY',
     'EMAIL_FROM',
     'NOTIFICATION_EMAIL',
+    'TELEGRAM_BOT_TOKEN',
+    'TELEGRAM_CHAT_ID',
     'TWILIO_ACCOUNT_SID',
     'TWILIO_AUTH_TOKEN',
     'TWILIO_FROM_NUMBER',
     'NOTIFICATION_PHONE',
   ]
-  const missing = required.filter((name) => !process.env[name])
 
-  if (missing.length) {
+  if (required.some((name) => !read(name))) {
     return { ok: false }
   }
 
   return {
     ok: true,
-    values: Object.fromEntries(required.map((name) => [name, process.env[name].trim()])),
+    values: Object.fromEntries([...required, ...optional].map((name) => [name, read(name)])),
   }
+}
+
+// Les nouvelles clés Supabase (sb_secret_...) vont uniquement dans l'en-tête apikey.
+function supabaseHeaders(key) {
+  return key.startsWith('eyJ')
+    ? { apikey: key, Authorization: `Bearer ${key}` }
+    : { apikey: key }
 }
 
 function cleanText(value, maxLength) {
   if (typeof value !== 'string') return ''
-  const cleaned = value.trim().replace(/[\u0000-\u001f\u007f]/g, '')
+  const cleaned = value.trim().replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '')
   return cleaned.length <= maxLength ? cleaned : ''
 }
 
@@ -91,8 +99,7 @@ async function createSubmission(body) {
       {
         method: 'POST',
         headers: {
-          apikey: SUPABASE_SERVICE_ROLE_KEY,
-          Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+          ...supabaseHeaders(SUPABASE_SERVICE_ROLE_KEY),
           'Content-Type': 'application/json',
           Prefer: 'return=representation',
         },
@@ -146,6 +153,11 @@ async function createSubmission(body) {
 }
 
 async function sendEmail(submission, configuration) {
+  if (!configuration.RESEND_API_KEY || !configuration.EMAIL_FROM || !configuration.NOTIFICATION_EMAIL) {
+    console.error('Email notification is not configured.')
+    return { ok: false }
+  }
+
   const message = [
     'Nouvelle demande de soumission',
     '',
@@ -196,7 +208,45 @@ async function sendEmail(submission, configuration) {
   }
 }
 
+async function sendTelegram(submission, configuration) {
+  const text = [
+    'Nouvelle demande de soumission',
+    `Nom : ${submission.name}`,
+    `Téléphone : ${submission.phone}`,
+    `Service : ${submission.service}`,
+  ].join('\n')
+
+  try {
+    const result = await fetch(
+      `https://api.telegram.org/bot${configuration.TELEGRAM_BOT_TOKEN}/sendMessage`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: configuration.TELEGRAM_CHAT_ID, text }),
+      },
+    )
+
+    if (!result.ok) {
+      console.error(`Telegram rejected notification with status ${result.status}.`)
+      return { ok: false }
+    }
+
+    return { ok: true }
+  } catch {
+    console.error('Could not reach Telegram.')
+    return { ok: false }
+  }
+}
+
 async function sendSms(submission, configuration) {
+  if (
+    !configuration.TWILIO_ACCOUNT_SID || !configuration.TWILIO_AUTH_TOKEN
+    || !configuration.TWILIO_FROM_NUMBER || !configuration.NOTIFICATION_PHONE
+  ) {
+    console.error('SMS notification is not configured.')
+    return { ok: false }
+  }
+
   const auth = Buffer.from(
     `${configuration.TWILIO_ACCOUNT_SID}:${configuration.TWILIO_AUTH_TOKEN}`,
   ).toString('base64')
@@ -240,7 +290,10 @@ async function sendNotifications(submission) {
 
   const [email, sms] = await Promise.all([
     sendEmail(submission, configuration.values),
-    sendSms(submission, configuration.values),
+    // Alerte téléphone : Telegram s'il est configuré, sinon SMS Twilio.
+    configuration.values.TELEGRAM_BOT_TOKEN && configuration.values.TELEGRAM_CHAT_ID
+      ? sendTelegram(submission, configuration.values)
+      : sendSms(submission, configuration.values),
   ])
   return { email, sms }
 }
@@ -255,8 +308,7 @@ async function updateNotificationStatuses(submissionId, notifications) {
       {
         method: 'PATCH',
         headers: {
-          apikey: configuration.values.SUPABASE_SERVICE_ROLE_KEY,
-          Authorization: `Bearer ${configuration.values.SUPABASE_SERVICE_ROLE_KEY}`,
+          ...supabaseHeaders(configuration.values.SUPABASE_SERVICE_ROLE_KEY),
           'Content-Type': 'application/json',
           Prefer: 'return=minimal',
         },
